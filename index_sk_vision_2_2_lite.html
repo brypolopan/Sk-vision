@@ -1,0 +1,1272 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#050510">
+  <title>SK Vision</title>
+
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #050510;
+      color: white;
+      font-family: Arial, sans-serif;
+    }
+
+    #app {
+      position: fixed;
+      inset: 0;
+      overflow: hidden;
+    }
+
+    #camera {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 0;
+      display: none;
+    }
+
+    #scene {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    #handOverlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    #interface {
+      position: absolute;
+      inset: 0;
+      z-index: 3;
+      pointer-events: none;
+    }
+
+    .panel {
+      pointer-events: auto;
+      position: absolute;
+      background: rgba(12, 15, 35, 0.78);
+      border: 1px solid rgba(100, 180, 255, 0.5);
+      border-radius: 18px;
+      padding: 15px;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 0 25px rgba(0, 130, 255, 0.15);
+    }
+
+    #topbar {
+      top: 15px;
+      left: 15px;
+      right: 15px;
+      height: 55px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    #logo {
+      font-size: 19px;
+      font-weight: bold;
+      letter-spacing: 3px;
+      color: #70d9ff;
+    }
+
+    #status {
+      font-size: 11px;
+      color: #8fffc4;
+    }
+
+    #welcome {
+      position: absolute;
+      left: 50%;
+      top: 45%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+      width: 85%;
+      pointer-events: auto;
+    }
+
+    #welcome h1 {
+      font-size: 32px;
+      margin-bottom: 12px;
+      color: #78dfff;
+      text-shadow: 0 0 20px #008cff;
+    }
+
+    #welcome p {
+      font-size: 14px;
+      color: #c7d4ed;
+      margin-bottom: 22px;
+      line-height: 1.5;
+    }
+
+    button {
+      border: none;
+      border-radius: 12px;
+      padding: 13px 20px;
+      background: linear-gradient(135deg, #008cff, #7b4dff);
+      color: white;
+      font-weight: bold;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    button:active {
+      transform: scale(.96);
+    }
+
+    #bottom {
+      position: absolute;
+      bottom: 18px;
+      left: 15px;
+      right: 15px;
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      pointer-events: auto;
+    }
+
+    .tool-button {
+      background: rgba(25, 35, 65, .9);
+      border: 1px solid #398acb;
+      padding: 12px;
+      border-radius: 14px;
+      font-size: 12px;
+    }
+
+    #message {
+      position: absolute;
+      bottom: 85px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0, 0, 0, .75);
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 12px;
+      text-align: center;
+      max-width: 90%;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+  </style>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+    }
+  }
+  </script>
+</head>
+
+<body>
+<div id="app">
+
+  <video id="camera" autoplay playsinline muted></video>
+  <canvas id="scene"></canvas>
+  <canvas id="handOverlay" aria-hidden="true"></canvas>
+
+  <div id="interface">
+
+    <header id="topbar" class="panel">
+      <div id="logo">SK VISION</div>
+      <div id="status">● SISTEMA INICIADO</div>
+    </header>
+
+    <section id="welcome">
+      <h1>SK VISION</h1>
+      <p>
+        Entre em uma nova experiência de realidade mista.
+        Explore um ambiente digital usando seu celular.
+      </p>
+      <button id="startButton">INICIAR EXPERIÊNCIA</button>
+    </section>
+
+    <div id="message">Aguardando inicialização...</div>
+
+    <nav id="bottom">
+      <button class="tool-button" id="cameraButton">Câmera</button>
+      <button class="tool-button" id="objectsButton">Objetos 3D</button>
+      <button class="tool-button" id="resetButton">Reiniciar</button>
+    </nav>
+
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from "three";
+
+const cameraVideo = document.getElementById("camera");
+const canvas = document.getElementById("scene");
+const message = document.getElementById("message");
+const status = document.getElementById("status");
+const welcome = document.getElementById("welcome");
+
+let renderer;
+let scene;
+let camera;
+let objects = [];
+let cameraStream = null;
+
+function notify(text) {
+  message.textContent = text;
+}
+
+function initialize3D() {
+  scene = new THREE.Scene();
+  scene.background = null;
+
+  camera = new THREE.PerspectiveCamera(
+    70,
+    window.innerWidth / window.innerHeight,
+    0.1,
+    1000
+  );
+
+  camera.position.set(0, 0, 5);
+
+  renderer = new THREE.WebGLRenderer({
+    canvas,
+    alpha: true,
+    antialias: false,
+    powerPreference: "low-power"
+  });
+
+  // Perfil mobile: reduz pixels processados pela GPU.
+  renderer.setPixelRatio(
+    Math.min(window.devicePixelRatio || 1, 0.75)
+  );
+
+  renderer.setSize(
+    window.innerWidth,
+    window.innerHeight
+  );
+
+  const light = new THREE.AmbientLight(0xffffff, 1.5);
+  scene.add(light);
+
+  const directional = new THREE.DirectionalLight(
+    0xffffff,
+    2
+  );
+
+  directional.position.set(3, 5, 5);
+  scene.add(directional);
+
+  createInitialObject();
+  animate();
+}
+
+function createInitialObject() {
+  const geometry = new THREE.IcosahedronGeometry(1, 1);
+
+  const material = new THREE.MeshStandardMaterial({
+    color: 0x20aaff,
+    metalness: 0.6,
+    roughness: 0.25,
+    wireframe: false
+  });
+
+  const object = new THREE.Mesh(geometry, material);
+
+  object.position.set(0, 0, 0);
+  scene.add(object);
+
+  objects.push(object);
+}
+
+let last3DFrame = 0;
+function animate(now = 0) {
+  requestAnimationFrame(animate);
+  if (now - last3DFrame < 33) return;
+  last3DFrame = now;
+
+  objects.forEach((object, index) => {
+    object.rotation.x += 0.003 + index * 0.001;
+    object.rotation.y += 0.006 + index * 0.001;
+  });
+
+  renderer.render(scene, camera);
+}
+
+async function startCamera() {
+  if (!navigator.mediaDevices ||
+      !navigator.mediaDevices.getUserMedia) {
+    notify("Câmera indisponível. Abra o projeto em HTTPS.");
+    return;
+  }
+
+  try {
+    cameraStream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        facingMode: "environment",
+        width: { ideal: 320 },
+        height: { ideal: 240 },
+        frameRate: { ideal: 20, max: 24 }
+      }
+    });
+
+    cameraVideo.srcObject = cameraStream;
+    cameraVideo.style.display = "block";
+
+    status.textContent = "● CÂMERA ATIVA";
+    notify("Câmera ativada!");
+  } catch (error) {
+    notify("Não foi possível acessar a câmera: " + error.message);
+  }
+}
+
+document.getElementById("startButton").addEventListener("click", () => {
+  welcome.classList.add("hidden");
+  notify("Experiência SK Vision iniciada!");
+});
+
+document.getElementById("cameraButton").addEventListener("click", () => {
+  startCamera();
+});
+
+document.getElementById("objectsButton").addEventListener("click", () => {
+  notify("Sistema de objetos 3D preparado.");
+});
+
+document.getElementById("resetButton").addEventListener("click", () => {
+  objects.forEach(object => scene.remove(object));
+  objects = [];
+  createInitialObject();
+  notify("Ambiente reiniciado.");
+});
+
+window.addEventListener("resize", () => {
+  if (!camera || !renderer) return;
+
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+
+  renderer.setSize(
+    window.innerWidth,
+    window.innerHeight
+  );
+});
+
+initialize3D();
+
+
+// ======================================
+// SK VISION - PARTE 2 DE 4
+// OBJETOS 3D E CONTROLES
+// ======================================
+
+// Controle de movimento
+let gyroEnabled = false;
+let gyroAlpha = 0;
+let gyroBeta = 0;
+let gyroGamma = 0;
+
+// Criar objetos 3D adicionais
+function createSphere() {
+  const geometry = new THREE.SphereGeometry(0.8, 32, 24);
+
+  const material = new THREE.MeshStandardMaterial({
+    color: 0x7b4dff,
+    metalness: 0.5,
+    roughness: 0.3
+  });
+
+  const sphere = new THREE.Mesh(geometry, material);
+
+  sphere.position.set(-2, 0, 0);
+
+  scene.add(sphere);
+  objects.push(sphere);
+
+  return sphere;
+}
+
+function createCube() {
+  const geometry = new THREE.BoxGeometry(1.3, 1.3, 1.3);
+
+  const material = new THREE.MeshStandardMaterial({
+    color: 0x00d9ff,
+    metalness: 0.4,
+    roughness: 0.3
+  });
+
+  const cube = new THREE.Mesh(geometry, material);
+
+  cube.position.set(2, 0, 0);
+
+  scene.add(cube);
+  objects.push(cube);
+
+  return cube;
+}
+
+function createTorus() {
+  const geometry = new THREE.TorusGeometry(
+    0.8,
+    0.25,
+    16,
+    64
+  );
+
+  const material = new THREE.MeshStandardMaterial({
+    color: 0xff7eb8,
+    metalness: 0.5,
+    roughness: 0.35
+  });
+
+  const torus = new THREE.Mesh(geometry, material);
+
+  torus.position.set(0, 1.8, 0);
+
+  scene.add(torus);
+  objects.push(torus);
+
+  return torus;
+}
+
+// Adicionar todos os objetos
+function addAllObjects() {
+  createSphere();
+  createCube();
+  createTorus();
+
+  notify("Objetos 3D adicionados!");
+}
+
+// Limpar objetos extras
+function clearExtraObjects() {
+  while (objects.length > 1) {
+    const object = objects.pop();
+
+    scene.remove(object);
+
+    object.geometry.dispose();
+
+    if (object.material) {
+      object.material.dispose();
+    }
+  }
+
+  notify("Objetos extras removidos.");
+}
+
+// Criar painel flutuante 3D
+function createFloatingPanel() {
+  const geometry = new THREE.BoxGeometry(2.5, 1.5, 0.08);
+
+  const material = new THREE.MeshStandardMaterial({
+    color: 0x102d55,
+    transparent: true,
+    opacity: 0.85,
+    metalness: 0.4,
+    roughness: 0.4
+  });
+
+  const panel = new THREE.Mesh(geometry, material);
+
+  panel.position.set(0, -1.8, -1);
+
+  scene.add(panel);
+  objects.push(panel);
+
+  return panel;
+}
+
+// Ativar giroscópio
+async function enableGyroscope() {
+  if (!("DeviceOrientationEvent" in window)) {
+    notify("Este dispositivo não oferece suporte ao giroscópio.");
+    return;
+  }
+
+  try {
+    if (
+      typeof DeviceOrientationEvent.requestPermission === "function"
+    ) {
+      const permission =
+        await DeviceOrientationEvent.requestPermission();
+
+      if (permission !== "granted") {
+        notify("Permissão do giroscópio não concedida.");
+        return;
+      }
+    }
+
+    window.addEventListener(
+      "deviceorientation",
+      handleOrientation
+    );
+
+    gyroEnabled = true;
+
+    notify("Giroscópio ativado!");
+  } catch (error) {
+    notify("Erro ao ativar giroscópio.");
+  }
+}
+
+function handleOrientation(event) {
+  gyroAlpha = event.alpha || 0;
+  gyroBeta = event.beta || 0;
+  gyroGamma = event.gamma || 0;
+
+  if (!camera || !gyroEnabled) return;
+
+  const sensitivity = 0.002;
+
+  camera.rotation.y = -gyroGamma * sensitivity;
+  camera.rotation.x = gyroBeta * sensitivity;
+}
+
+// Controles de toque
+let touchStartX = 0;
+let touchStartY = 0;
+
+canvas.addEventListener("touchstart", event => {
+  if (!event.touches.length) return;
+
+  touchStartX = event.touches[0].clientX;
+  touchStartY = event.touches[0].clientY;
+}, { passive: true });
+
+canvas.addEventListener("touchend", event => {
+  if (!event.changedTouches.length) return;
+
+  const touch = event.changedTouches[0];
+
+  const deltaX = touch.clientX - touchStartX;
+  const deltaY = touch.clientY - touchStartY;
+
+  if (Math.abs(deltaX) > 30) {
+    camera.rotation.y -= deltaX * 0.003;
+  }
+
+  if (Math.abs(deltaY) > 30) {
+    camera.rotation.x -= deltaY * 0.003;
+  }
+}, { passive: true });
+
+// Botões adicionais
+const gyroButton = document.createElement("button");
+
+gyroButton.className = "tool-button";
+gyroButton.textContent = "Giroscópio";
+
+gyroButton.addEventListener("click", enableGyroscope);
+
+document.getElementById("bottom").appendChild(gyroButton);
+
+const addButton = document.createElement("button");
+
+addButton.className = "tool-button";
+addButton.textContent = "Adicionar 3D";
+
+addButton.addEventListener("click", addAllObjects);
+
+document.getElementById("bottom").appendChild(addButton);
+
+const panelButton = document.createElement("button");
+
+panelButton.className = "tool-button";
+panelButton.textContent = "Painel 3D";
+
+panelButton.addEventListener("click", () => {
+  createFloatingPanel();
+  notify("Painel flutuante criado!");
+});
+
+document.getElementById("bottom").appendChild(panelButton);
+
+// Finalização da parte 2
+console.log("SK Vision - Parte 2 carregada.");
+
+// ======================================
+// SK VISION - PARTE 3 DE 4
+// SISTEMA DE JANELAS E APLICATIVOS
+// ======================================
+
+const skApps = [];
+let skWindowCount = 0;
+
+// Criar janela flutuante na interface
+function createSKWindow(title, content, width = 280) {
+  const panel = document.createElement("div");
+
+  panel.className = "panel";
+
+  panel.style.position = "absolute";
+  panel.style.width = width + "px";
+  panel.style.maxWidth = "85vw";
+  panel.style.left = "50%";
+  panel.style.top = "50%";
+  panel.style.transform = "translate(-50%, -50%)";
+  panel.style.zIndex = 10 + skWindowCount;
+  panel.style.pointerEvents = "auto";
+
+  panel.innerHTML = `
+    <div style="
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      margin-bottom:12px;
+      gap:10px;
+    ">
+      <strong>${title}</strong>
+      <button class="sk-close" style="padding:7px 11px">
+        X
+      </button>
+    </div>
+    <div class="sk-content"></div>
+  `;
+
+  panel.querySelector(".sk-content").appendChild(content);
+
+  panel.querySelector(".sk-close").addEventListener("click", () => {
+    panel.remove();
+  });
+
+  document.getElementById("interface").appendChild(panel);
+
+  skApps.push(panel);
+  skWindowCount++;
+
+  return panel;
+}
+
+// Aplicativo de relógio
+function openClockApp() {
+  const content = document.createElement("div");
+
+  const clock = document.createElement("div");
+
+  clock.style.fontSize = "30px";
+  clock.style.fontWeight = "bold";
+  clock.style.textAlign = "center";
+
+  content.appendChild(clock);
+
+  function updateClock() {
+    clock.textContent = new Date().toLocaleTimeString("pt-BR");
+  }
+
+  updateClock();
+
+  const interval = setInterval(() => {
+    if (!clock.isConnected) {
+      clearInterval(interval);
+      return;
+    }
+
+    updateClock();
+  }, 1000);
+
+  createSKWindow("Relógio", content);
+}
+
+// Aplicativo de notas
+function openNotesApp() {
+  const content = document.createElement("div");
+
+  const textarea = document.createElement("textarea");
+
+  textarea.placeholder = "Escreva suas anotações...";
+  textarea.style.width = "100%";
+  textarea.style.height = "130px";
+  textarea.style.background = "#101a35";
+  textarea.style.color = "white";
+  textarea.style.border = "1px solid #398acb";
+  textarea.style.borderRadius = "8px";
+  textarea.style.padding = "10px";
+
+  content.appendChild(textarea);
+
+  createSKWindow("Bloco de notas", content);
+}
+
+// Aplicativo de YouTube
+function openYouTubeApp() {
+  const content = document.createElement("div");
+
+  content.innerHTML = `
+    <p style="margin-bottom:10px;font-size:13px">
+      Abra o YouTube em uma nova aba.
+    </p>
+    <button id="sk-youtube">
+      Abrir YouTube
+    </button>
+  `;
+
+  content.querySelector("#sk-youtube").addEventListener("click", () => {
+    window.open("https://www.youtube.com/", "_blank");
+  });
+
+  createSKWindow("YouTube", content);
+}
+
+// Menu de aplicativos
+function openAppsMenu() {
+  const content = document.createElement("div");
+
+  content.style.display = "grid";
+  content.style.gridTemplateColumns = "1fr 1fr";
+  content.style.gap = "10px";
+
+  const apps = [
+    ["🕒 Relógio", openClockApp],
+    ["📝 Notas", openNotesApp],
+    ["▶ YouTube", openYouTubeApp],
+    ["🌐 Navegador", () => {
+      window.open("https://www.google.com/", "_blank");
+    }]
+  ];
+
+  apps.forEach(([name, action]) => {
+    const button = document.createElement("button");
+
+    button.textContent = name;
+    button.style.width = "100%";
+
+    button.addEventListener("click", action);
+
+    content.appendChild(button);
+  });
+
+  createSKWindow("Aplicativos SK", content, 310);
+}
+
+// Painel de informações do dispositivo
+function openDeviceInfo() {
+  const content = document.createElement("div");
+
+  content.style.fontSize = "13px";
+  content.style.lineHeight = "1.8";
+
+  content.innerHTML = `
+    <p><strong>Plataforma:</strong> ${navigator.platform}</p>
+    <p><strong>Idioma:</strong> ${navigator.language}</p>
+    <p><strong>Memória estimada:</strong>
+      ${navigator.deviceMemory || "Não disponível"} GB
+    </p>
+    <p><strong>Processadores:</strong>
+      ${navigator.hardwareConcurrency || "Não disponível"}
+    </p>
+    <p><strong>Resolução:</strong>
+      ${window.screen.width} × ${window.screen.height}
+    </p>
+  `;
+
+  createSKWindow("Informações do dispositivo", content, 300);
+}
+
+// Menu principal
+function createSKMenu() {
+  const menuButton = document.createElement("button");
+
+  menuButton.className = "tool-button";
+  menuButton.textContent = "Aplicativos";
+
+  menuButton.addEventListener("click", openAppsMenu);
+
+  document.getElementById("bottom").appendChild(menuButton);
+
+  const infoButton = document.createElement("button");
+
+  infoButton.className = "tool-button";
+  infoButton.textContent = "Sistema";
+
+  infoButton.addEventListener("click", openDeviceInfo);
+
+  document.getElementById("bottom").appendChild(infoButton);
+}
+
+// Sistema de movimentação das janelas
+function enableWindowDragging() {
+  document.addEventListener("pointerdown", event => {
+    const panel = event.target.closest(".panel");
+
+    if (!panel || panel.id === "topbar") return;
+    if (event.target.closest("button, textarea, input")) return;
+
+    const startX = event.clientX;
+    const startY = event.clientY;
+
+    const rect = panel.getBoundingClientRect();
+
+    const move = moveEvent => {
+      const dx = moveEvent.clientX - startX;
+      const dy = moveEvent.clientY - startY;
+
+      panel.style.left = rect.left + dx + "px";
+      panel.style.top = rect.top + dy + "px";
+      panel.style.transform = "none";
+    };
+
+    const stop = () => {
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", stop);
+    };
+
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", stop);
+  });
+}
+
+// Inicializar recursos da parte 3
+createSKMenu();
+enableWindowDragging();
+
+console.log("SK Vision - Parte 3 carregada.");
+
+// ======================================
+// SK VISION 2.0 - RASTREAMENTO DE MAOS
+// MediaPipe Hand Landmarker
+// ======================================
+
+const handCanvas = document.getElementById("handOverlay");
+const handCtx = handCanvas.getContext("2d", { alpha: true });
+const handInputCanvas = document.createElement("canvas");
+handInputCanvas.width = 320;
+handInputCanvas.height = 240;
+const handInputCtx = handInputCanvas.getContext("2d", { alpha: false, desynchronized: true });
+let handLandmarker = null;
+let handTrackingActive = false;
+let handTrackingBusy = false;
+let lastHandInference = 0;
+let lastVideoTime = -1;
+let lastPinchState = false;
+let handLoopId = 0;
+
+const HAND_CONNECTIONS = [
+  [0,1],[1,2],[2,3],[3,4],
+  [0,5],[5,6],[6,7],[7,8],
+  [5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16],
+  [13,17],[17,18],[18,19],[19,20],[0,17]
+];
+
+function resizeHandCanvas() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 0.85);
+  handCanvas.width = Math.round(window.innerWidth * dpr);
+  handCanvas.height = Math.round(window.innerHeight * dpr);
+  handCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function clearHandOverlay() {
+  handCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+}
+
+function mapHandPoint(point) {
+  const vw = cameraVideo.videoWidth || window.innerWidth;
+  const vh = cameraVideo.videoHeight || window.innerHeight;
+  const scale = Math.max(window.innerWidth / vw, window.innerHeight / vh);
+  const drawnWidth = vw * scale;
+  const drawnHeight = vh * scale;
+  const offsetX = (window.innerWidth - drawnWidth) / 2;
+  const offsetY = (window.innerHeight - drawnHeight) / 2;
+  return {
+    x: point.x * drawnWidth + offsetX,
+    y: point.y * drawnHeight + offsetY
+  };
+}
+
+function drawHandLandmarks(landmarks) {
+  clearHandOverlay();
+  if (!landmarks || !landmarks.length) {
+    lastPinchState = false;
+    return;
+  }
+
+  const points = landmarks[0].map(mapHandPoint);
+  handCtx.lineWidth = 2;
+  handCtx.strokeStyle = "rgba(65, 220, 255, 0.9)";
+  handCtx.shadowBlur = 0;
+
+  HAND_CONNECTIONS.forEach(([a, b]) => {
+    handCtx.beginPath();
+    handCtx.moveTo(points[a].x, points[a].y);
+    handCtx.lineTo(points[b].x, points[b].y);
+    handCtx.stroke();
+  });
+
+  points.forEach((point, index) => {
+    handCtx.beginPath();
+    handCtx.arc(point.x, point.y, index === 4 || index === 8 ? 5 : 2.8, 0, Math.PI * 2);
+    handCtx.fillStyle = index === 4 || index === 8 ? "#ffffff" : "#38dfff";
+    handCtx.fill();
+  });
+
+  const thumb = landmarks[0][4];
+  const indexTip = landmarks[0][8];
+  const wrist = landmarks[0][0];
+  const palmBase = landmarks[0][9];
+  const pinchDistance = Math.hypot(thumb.x - indexTip.x, thumb.y - indexTip.y);
+  const palmScale = Math.max(0.001, Math.hypot(wrist.x - palmBase.x, wrist.y - palmBase.y));
+  const isPinching = pinchDistance / palmScale < 0.38;
+
+  if (isPinching && !lastPinchState) {
+    notify("Pinça detectada! Mantenha os dedos juntos para selecionar.");
+  } else if (!isPinching && lastPinchState) {
+    notify("Mão detectada. Rastreamento ativo.");
+  }
+  lastPinchState = isPinching;
+
+  const index = points[8];
+  handCtx.shadowBlur = 0;
+  handCtx.beginPath();
+  handCtx.arc(index.x, index.y, 10, 0, Math.PI * 2);
+  handCtx.strokeStyle = isPinching ? "#8dffbd" : "#70e7ff";
+  handCtx.lineWidth = 3;
+  handCtx.stroke();
+  handCtx.shadowBlur = 0;
+}
+
+async function loadHandTracker() {
+  if (handLandmarker) return handLandmarker;
+
+  notify("Preparando rastreamento otimizado...");
+  status.textContent = "● CARREGANDO HAND TRACKING";
+
+  const vision = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm");
+  const fileset = await vision.FilesetResolver.forVisionTasks(
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+  );
+
+  const commonOptions = {
+    runningMode: "VIDEO",
+    numHands: 1,
+    minHandDetectionConfidence: 0.55,
+    minHandPresenceConfidence: 0.5,
+    minTrackingConfidence: 0.5
+  };
+
+  const modelUrl = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker_lite/float16/1/hand_landmarker.task";
+
+  // O modelo Lite em CPU reduz a disputa pela GPU usada na cena 3D.
+  handLandmarker = await vision.HandLandmarker.createFromOptions(fileset, {
+    ...commonOptions,
+    baseOptions: { modelAssetPath: modelUrl, delegate: "CPU" }
+  });
+  notify("Detector leve iniciado.");
+
+  return handLandmarker;
+}
+
+async function startHandTracking() {
+  if (handTrackingActive) {
+    stopHandTracking();
+    return;
+  }
+
+  try {
+    if (!cameraStream || !cameraVideo.srcObject) await startCamera();
+    if (!cameraStream || !cameraVideo.srcObject) {
+      throw new Error("Ative a câmera antes de iniciar o rastreamento.");
+    }
+
+    if (cameraVideo.readyState < 2) {
+      await new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error("A câmera demorou para iniciar.")), 10000);
+        cameraVideo.addEventListener("loadeddata", () => {
+          clearTimeout(timeout);
+          resolve();
+        }, { once: true });
+      });
+    }
+
+    await loadHandTracker();
+    resizeHandCanvas();
+    handTrackingActive = true;
+    handTrackingButton.textContent = "Parar mãos";
+    status.textContent = "● HAND TRACKING ATIVO";
+    notify("Mostre uma mão para a câmera.");
+
+    const runHandLoop = () => {
+      if (!handTrackingActive) return;
+      const now = performance.now();
+
+      if (!handTrackingBusy && cameraVideo.readyState >= 2 &&
+          cameraVideo.currentTime !== lastVideoTime && now - lastHandInference >= 250) {
+        handTrackingBusy = true;
+        lastHandInference = now;
+        lastVideoTime = cameraVideo.currentTime;
+        try {
+          handInputCtx.drawImage(cameraVideo, 0, 0, handInputCanvas.width, handInputCanvas.height);
+          const result = handLandmarker.detectForVideo(handInputCanvas, now);
+          drawHandLandmarks(result.landmarks || []);
+        } catch (error) {
+          console.warn("Falha no rastreamento:", error);
+        } finally {
+          handTrackingBusy = false;
+        }
+      }
+      handLoopId = requestAnimationFrame(runHandLoop);
+    };
+    runHandLoop();
+  } catch (error) {
+    console.error(error);
+    notify("Não foi possível iniciar as mãos: " + error.message);
+    status.textContent = "● SK VISION PRONTO";
+    handTrackingActive = false;
+    handTrackingButton.textContent = "Rastrear mãos";
+  }
+}
+
+function stopHandTracking() {
+  handTrackingActive = false;
+  cancelAnimationFrame(handLoopId);
+  clearHandOverlay();
+  lastPinchState = false;
+  handTrackingButton.textContent = "Rastrear mãos";
+  status.textContent = "● CÂMERA ATIVA";
+  notify("Rastreamento de mãos pausado.");
+}
+
+const handTrackingButton = document.createElement("button");
+handTrackingButton.className = "tool-button";
+handTrackingButton.textContent = "Rastrear mãos";
+handTrackingButton.addEventListener("click", startHandTracking);
+document.getElementById("bottom").appendChild(handTrackingButton);
+window.addEventListener("resize", resizeHandCanvas);
+
+// ======================================
+// SK VISION - PARTE 4 DE 4
+// FINALIZAÇÃO E OTIMIZAÇÃO
+// ======================================
+
+// Configurações de desempenho
+const SK_CONFIG = {
+  quality: "medium",
+  fps: 60,
+  powerSaving: false,
+  showFPS: true
+};
+
+let skFrameCount = 0;
+let skLastFPSCheck = performance.now();
+let skCurrentFPS = 0;
+
+// Monitor de desempenho
+function updatePerformanceMonitor() {
+  skFrameCount++;
+
+  const now = performance.now();
+
+  if (now - skLastFPSCheck >= 1000) {
+    skCurrentFPS = skFrameCount;
+    skFrameCount = 0;
+    skLastFPSCheck = now;
+
+    if (fpsDisplay) {
+      fpsDisplay.textContent = "FPS: " + skCurrentFPS;
+    }
+  }
+}
+
+// Indicador FPS
+const fpsDisplay = document.createElement("div");
+
+fpsDisplay.style.position = "absolute";
+fpsDisplay.style.top = "80px";
+fpsDisplay.style.right = "15px";
+fpsDisplay.style.padding = "8px 12px";
+fpsDisplay.style.background = "rgba(0,0,0,.65)";
+fpsDisplay.style.borderRadius = "8px";
+fpsDisplay.style.fontSize = "12px";
+fpsDisplay.style.pointerEvents = "none";
+
+document.getElementById("interface").appendChild(fpsDisplay);
+
+// Atualizar monitor sem alterar a função animate original
+function skPerformanceLoop() {
+  updatePerformanceMonitor();
+  requestAnimationFrame(skPerformanceLoop);
+}
+
+skPerformanceLoop();
+
+// Alterar qualidade gráfica
+function setSKQuality(level) {
+  SK_CONFIG.quality = level;
+
+  const settings = {
+    low: 0.75,
+    medium: 1,
+    high: 1.5
+  };
+
+  const ratio = settings[level] || 1;
+
+  if (renderer) {
+    renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio || 1, ratio)
+    );
+  }
+
+  notify("Qualidade gráfica: " + level.toUpperCase());
+}
+
+// Modo economia de energia
+function togglePowerSaving() {
+  SK_CONFIG.powerSaving = !SK_CONFIG.powerSaving;
+
+  if (SK_CONFIG.powerSaving) {
+    setSKQuality("low");
+    SK_CONFIG.fps = 30;
+    notify("Economia de energia ativada.");
+  } else {
+    setSKQuality("medium");
+    SK_CONFIG.fps = 60;
+    notify("Economia de energia desativada.");
+  }
+}
+
+// Tela cheia
+async function enterFullscreen() {
+  try {
+    if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen();
+      notify("Modo tela cheia ativado.");
+    } else {
+      await document.exitFullscreen();
+      notify("Modo tela cheia desativado.");
+    }
+  } catch (error) {
+    notify("Tela cheia não disponível neste navegador.");
+  }
+}
+
+// Menu de configurações
+function openSKSettings() {
+  const content = document.createElement("div");
+
+  content.style.display = "flex";
+  content.style.flexDirection = "column";
+  content.style.gap = "12px";
+
+  const qualityLabel = document.createElement("label");
+  qualityLabel.textContent = "Qualidade gráfica";
+
+  const qualitySelect = document.createElement("select");
+
+  qualitySelect.style.padding = "10px";
+  qualitySelect.style.borderRadius = "8px";
+
+  [
+    ["low", "Baixa"],
+    ["medium", "Média"],
+    ["high", "Alta"]
+  ].forEach(([value, label]) => {
+    const option = document.createElement("option");
+
+    option.value = value;
+    option.textContent = label;
+
+    qualitySelect.appendChild(option);
+  });
+
+  qualitySelect.value = SK_CONFIG.quality;
+
+  qualitySelect.addEventListener("change", () => {
+    setSKQuality(qualitySelect.value);
+  });
+
+  qualityLabel.appendChild(qualitySelect);
+  content.appendChild(qualityLabel);
+
+  const powerButton = document.createElement("button");
+  powerButton.textContent = "Economia de energia";
+
+  powerButton.addEventListener("click", togglePowerSaving);
+
+  content.appendChild(powerButton);
+
+  const fullscreenButton = document.createElement("button");
+  fullscreenButton.textContent = "Tela cheia";
+
+  fullscreenButton.addEventListener("click", enterFullscreen);
+
+  content.appendChild(fullscreenButton);
+
+  const fpsButton = document.createElement("button");
+  fpsButton.textContent = "Mostrar/ocultar FPS";
+
+  fpsButton.addEventListener("click", () => {
+    fpsDisplay.style.display =
+      fpsDisplay.style.display === "none" ? "block" : "none";
+  });
+
+  content.appendChild(fpsButton);
+
+  createSKWindow("Configurações", content, 300);
+}
+
+// Botão de configurações
+const settingsButton = document.createElement("button");
+
+settingsButton.className = "tool-button";
+settingsButton.textContent = "Configurações";
+
+settingsButton.addEventListener("click", openSKSettings);
+
+document.getElementById("bottom").appendChild(settingsButton);
+
+// Tratamento de saída
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    if (cameraStream) {
+      cameraStream.getTracks().forEach(track => track.stop());
+      cameraStream = null;
+      cameraVideo.srcObject = null;
+      cameraVideo.style.display = "none";
+    }
+  }
+});
+
+// Limpeza de recursos
+window.addEventListener("beforeunload", () => {
+  handTrackingActive = false;
+  cancelAnimationFrame(handLoopId);
+  if (handLandmarker) handLandmarker.close();
+  if (cameraStream) {
+    cameraStream.getTracks().forEach(track => track.stop());
+  }
+});
+
+// Inicialização final
+setSKQuality("medium");
+
+status.textContent = "● SK VISION PRONTO";
+
+notify("SK Vision finalizado!");
+
+console.log("SK VISION - TODAS AS PARTES CARREGADAS.");
+
+</script>
+
+</body>
+</html>
